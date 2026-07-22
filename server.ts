@@ -10,16 +10,21 @@ dotenv.config();
 const CONFIG_PATH = path.join(process.cwd(), "config.json");
 
 function getSettings() {
+  const defaultSettings = {
+    APPS_SCRIPT_URL: process.env.APPS_SCRIPT_URL || "https://script.google.com/macros/s/AKfycbzbV84HgbnrXve09ychyRgcd4RjoKyNIowHPVvUcEG3yxDjPUL-cYiWTfW_YrKcqS4i/exec",
+    systemName: "Finanças 360",
+    theme: "ebony"
+  };
+
   try {
     if (fs.existsSync(CONFIG_PATH)) {
-      return JSON.parse(fs.readFileSync(CONFIG_PATH, "utf8"));
+      const fileSettings = JSON.parse(fs.readFileSync(CONFIG_PATH, "utf8"));
+      return { ...defaultSettings, ...fileSettings };
     }
   } catch (e) {
     console.error("Error reading config.json", e);
   }
-  return {
-    APPS_SCRIPT_URL: process.env.APPS_SCRIPT_URL || "https://script.google.com/macros/s/AKfycbzbV84HgbnrXve09ychyRgcd4RjoKyNIowHPVvUcEG3yxDjPUL-cYiWTfW_YrKcqS4i/exec"
-  };
+  return defaultSettings;
 }
 
 let settings = getSettings();
