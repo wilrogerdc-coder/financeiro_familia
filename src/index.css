@@ -1,0 +1,89 @@
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,700;1,9..144,400&family=IBM+Plex+Mono:wght@400;500;600&display=swap');
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Fraunces", serif;
+  --font-mono: "IBM Plex Mono", monospace;
+  
+  --color-primary: var(--primary);
+  --color-bg-main: var(--bg-main);
+  --color-bg-side: var(--bg-side);
+  --color-bg-card: var(--bg-card);
+  --color-border-dim: var(--border-dim);
+  --color-text-dim: var(--text-dim);
+  --color-text-main: var(--text-main);
+}
+
+@layer base {
+  :root {
+    --primary: #10b981;
+    --bg-main: #0A0A0A;
+    --bg-side: #0E0E0E;
+    --bg-card: #111111;
+    --border-dim: #262626;
+    --text-dim: #A3A3A3;
+    --text-main: #E5E5E5;
+  }
+
+  .theme-ebony {
+    --primary: #10b981;
+    --bg-main: #0A0A0A;
+    --bg-side: #0E0E0E;
+    --bg-card: #111111;
+    --border-dim: #262626;
+    --text-dim: #A3A3A3;
+    --text-main: #E5E5E5;
+  }
+
+  .theme-pearl {
+    --primary: #059669;
+    --bg-main: #F8F9FA;
+    --bg-side: #FFFFFF;
+    --bg-card: #F1F3F5;
+    --border-dim: #DEE2E6;
+    --text-dim: #6C757D;
+    --text-main: #212529;
+  }
+
+  .theme-nordic {
+    --primary: #60a5fa;
+    --bg-main: #0F172A;
+    --bg-side: #1E293B;
+    --bg-card: #1E293B;
+    --border-dim: #334155;
+    --text-dim: #94A3B8;
+    --text-main: #F1F5F9;
+  }
+
+  .theme-verdant {
+    --primary: #a3e635;
+    --bg-main: #064e3b;
+    --bg-side: #065f46;
+    --bg-card: #065f46;
+    --border-dim: #047857;
+    --text-dim: #a7f3d0;
+    --text-main: #ecfdf5;
+  }
+
+  body {
+    @apply bg-bg-main text-text-main font-sans antialiased transition-colors duration-300;
+  }
+  
+  h1, h2, h3, h4, h5, h6 {
+    @apply font-serif italic tracking-tight;
+  }
+}
+
+.editorial-label {
+  @apply text-[10px] font-bold uppercase tracking-[0.2em] text-text-dim;
+}
+
+.editorial-card {
+  @apply bg-bg-card border border-border-dim p-6;
+}
+
+.editorial-input {
+  @apply bg-bg-main border border-border-dim text-text-main px-4 py-2 outline-none focus:border-primary transition-colors font-mono text-sm;
+}
+

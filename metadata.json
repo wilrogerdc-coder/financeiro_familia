@@ -1,0 +1,6 @@
+{
+  "name": "Finanças Família",
+  "description": "Sistema premium de controle financeiro familiar com temas personalizáveis, integração Google Sheets, dashboard analítico e gestão de investimentos.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
