@@ -41,9 +41,19 @@ export function Dashboard({ members, transactions }: Props) {
     
   const balance = totalIncome - totalExpense;
 
-  // Real dynamic monthly data for the bar chart (always show all months up to current)
+  // Find max month with transactions or default to current month
+  const maxMonth = useMemo(() => {
+    let max = currentMonth;
+    transactions.forEach(t => {
+      const m = new Date(t.date).getMonth();
+      if (m > max) max = m;
+    });
+    return Math.min(11, max);
+  }, [transactions, currentMonth]);
+
+  // Real dynamic monthly data for the bar chart
   const monthlyData = useMemo(() => {
-    return monthNames.slice(0, currentMonth + 1).map((name, i) => {
+    return monthNames.slice(0, maxMonth + 1).map((name, i) => {
       const monthIncome = transactions
         .filter(t => t.type === 'income' && new Date(t.date).getMonth() === i)
         .reduce((acc, curr) => acc + Number(curr.amount), 0);
@@ -52,7 +62,7 @@ export function Dashboard({ members, transactions }: Props) {
         .reduce((acc, curr) => acc + Number(curr.amount), 0);
       return { name, income: monthIncome, expense: monthExpense };
     });
-  }, [transactions, currentMonth]);
+  }, [transactions, maxMonth]);
 
   const categories = useMemo(() => {
     return [...new Set(filteredTransactions.map(t => t.category))];
@@ -105,7 +115,7 @@ export function Dashboard({ members, transactions }: Props) {
           >
             Todos
           </button>
-          {monthNames.slice(0, currentMonth + 1).map((m, i) => (
+          {monthNames.slice(0, maxMonth + 1).map((m, i) => (
             <button 
               key={m} 
               onClick={() => setSelectedMonth(i)}
