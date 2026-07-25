@@ -11,14 +11,13 @@
  * 9. Cole essa URL em Configurações > Banco de Dados no Finanças 360.
  */
 
-function doPost(e) {
+function processRequest(data) {
   var res = { success: false };
   try {
-    if (!e || !e.postData || !e.postData.contents) {
-      throw new Error("Nenhum dado enviado no corpo da requisição.");
+    if (!data || !data.action) {
+      throw new Error("Nenhuma ação informada.");
     }
 
-    var data = JSON.parse(e.postData.contents);
     var action = data.action;
     var sheetName = data.sheetName;
     var payload = data.payload || {};
@@ -80,7 +79,11 @@ function doPost(e) {
           var obj = {};
           headers.forEach(function(h, i) {
             if (h) {
-              obj[h] = row[i] !== undefined ? row[i] : "";
+              var val = row[i];
+              if (val instanceof Date) {
+                val = val.toISOString().split('T')[0];
+              }
+              obj[h] = (val !== undefined && val !== null) ? val : "";
             }
           });
           return obj;
@@ -184,7 +187,47 @@ function doPost(e) {
     .setMimeType(ContentService.MimeType.JSON);
 }
 
+function doPost(e) {
+  var data = {};
+  try {
+    if (e && e.postData && e.postData.contents) {
+      data = JSON.parse(e.postData.contents);
+    } else if (e && e.parameter) {
+      data.action = e.parameter.action;
+      data.sheetName = e.parameter.sheetName;
+      if (e.parameter.payload) {
+        try { data.payload = JSON.parse(e.parameter.payload); } catch(err) { data.payload = e.parameter.payload; }
+      }
+      if (e.parameter.rows) {
+        try { data.rows = JSON.parse(e.parameter.rows); } catch(err) { data.rows = e.parameter.rows; }
+      }
+    }
+  } catch (err) {
+    data = {};
+  }
+  
+  if (data.action) {
+    return processRequest(data);
+  }
+  
+  return ContentService.createTextOutput(JSON.stringify({ success: false, error: "Nenhuma ação informada." }))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
 function doGet(e) {
+  var data = {};
+  if (e && e.parameter && e.parameter.action) {
+    data.action = e.parameter.action;
+    data.sheetName = e.parameter.sheetName;
+    if (e.parameter.payload) {
+      try { data.payload = JSON.parse(e.parameter.payload); } catch(err) { data.payload = e.parameter.payload; }
+    }
+    if (e.parameter.rows) {
+      try { data.rows = JSON.parse(e.parameter.rows); } catch(err) { data.rows = e.parameter.rows; }
+    }
+    return processRequest(data);
+  }
+
   var res = {
     status: "online",
     message: "API do Finanças 360 Google Apps Script está funcionando corretamente!",

@@ -1,0 +1,34 @@
+{
+  "Members": [
+    {
+      "id": "m1",
+      "name": "WILLIAM",
+      "initial_balance": 6000,
+      "color": "#3b82f6"
+    },
+    {
+      "id": "m2",
+      "name": "ARIANE",
+      "initial_balance": 4000,
+      "color": "#ec4899"
+    }
+  ],
+  "Transactions": [
+    {
+      "id": "t1",
+      "date": "2026-07-25",
+      "description": "Salário Mensal",
+      "amount": 6000,
+      "type": "income",
+      "category": "Salário",
+      "member_id": "m1",
+      "payment_method": "PIX",
+      "installments_total": 1,
+      "installment_current": 1,
+      "status": "paid"
+    }
+  ],
+  "Planning": [],
+  "Investments": [],
+  "Settings": []
+}
