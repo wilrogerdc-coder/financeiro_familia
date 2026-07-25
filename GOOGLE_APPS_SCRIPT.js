@@ -1,26 +1,32 @@
 /**
- * INSTRUÇÕES:
+ * INSTRUÇÕES PARA CONFIGURAÇÃO NO GOOGLE SHEETS:
  * 1. Abra sua Planilha Google.
- * 2. Vá em Extensões > Apps Script.
- * 3. Cole o código abaixo e salve.
- * 4. Clique em "Implantar" > "Nova implantação".
- * 5. Selecione "App da Web".
- * 6. Em "Quem pode acessar", selecione "Qualquer pessoa" (o Node.js fará a segurança).
- * 7. Copie a URL gerada e adicione ao seu arquivo .env como APPS_SCRIPT_URL.
+ * 2. Vá no menu superior em Extensões > Apps Script.
+ * 3. Substitua todo o conteúdo pelo código abaixo e salve (Ctrl+S ou ícone de disco).
+ * 4. Clique no botão azul "Implantar" (topo direito) > "Nova implantação".
+ * 5. Clique no ícone de engrenagem ao lado de "Selecionar tipo" e escolha "App da Web".
+ * 6. Em "Executar como", selecione "Eu (seu-email@gmail.com)".
+ * 7. Em "Quem pode acessar", selecione "Qualquer pessoa" (necessário para a API se comunicar).
+ * 8. Clique em "Implantar", autorize o acesso se solicitado, e copie a URL do Web App (termina em /exec).
+ * 9. Cole essa URL em Configurações > Banco de Dados no Finanças 360.
  */
 
 function doPost(e) {
   var res = { success: false };
   try {
+    if (!e || !e.postData || !e.postData.contents) {
+      throw new Error("Nenhum dado enviado no corpo da requisição.");
+    }
+
     var data = JSON.parse(e.postData.contents);
     var action = data.action;
     var sheetName = data.sheetName;
-    var payload = data.payload;
+    var payload = data.payload || {};
     
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var sheet = ss.getSheetByName(sheetName);
     
-    // Cria a aba se não existir
+    // Cria a aba automaticamente se não existir
     if (!sheet) {
       sheet = ss.insertSheet(sheetName);
     }
@@ -31,32 +37,51 @@ function doPost(e) {
         headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
       }
       
-      // Se a planilha estiver vazia, usa as chaves do payload como cabeçalho
-      if (headers.length === 0) {
+      // Se a planilha estiver vazia, cria os cabeçalhos com base nas chaves do objeto
+      if (headers.length === 0 || (headers.length === 1 && headers[0] === "")) {
         headers = Object.keys(payload);
-        sheet.appendRow(headers);
-        sheet.getRange(1, 1, 1, headers.length).setFontWeight("bold").setBackground("#f3f3f3");
+        sheet.clear();
+        if (headers.length > 0) {
+          sheet.appendRow(headers);
+          sheet.getRange(1, 1, 1, headers.length).setFontWeight("bold").setBackground("#f3f3f3");
+        }
+      } else {
+        // Se houver novas chaves no payload não presentes na planilha, adiciona como novas colunas
+        var payloadKeys = Object.keys(payload);
+        var missingKeys = payloadKeys.filter(function(k) { return headers.indexOf(k) === -1; });
+        if (missingKeys.length > 0) {
+          missingKeys.forEach(function(mk) { headers.push(mk); });
+          sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+          sheet.getRange(1, 1, 1, headers.length).setFontWeight("bold").setBackground("#f3f3f3");
+        }
       }
       
-      // Mapeia os dados dinamicamente de acordo com os cabeçalhos existentes
+      // Mapeia os dados da nova linha no formato da planilha
       var row = headers.map(function(h) {
-        return payload[h] !== undefined ? payload[h] : "";
+        var val = payload[h];
+        return (val !== undefined && val !== null) ? val : "";
       });
       
       sheet.appendRow(row);
       res.success = true;
+      res.message = "Registro salvo com sucesso.";
     }
     
-    if (action === 'read') {
-      var rows = sheet.getDataRange().getValues();
-      if (rows.length < 2) {
+    else if (action === 'read') {
+      var lastRow = sheet.getLastRow();
+      var lastCol = sheet.getLastColumn();
+      
+      if (lastRow < 2 || lastCol < 1) {
         res.data = [];
       } else {
+        var rows = sheet.getRange(1, 1, lastRow, lastCol).getValues();
         var headers = rows[0];
         res.data = rows.slice(1).map(function(row) {
           var obj = {};
           headers.forEach(function(h, i) {
-            obj[h] = row[i];
+            if (h) {
+              obj[h] = row[i] !== undefined ? row[i] : "";
+            }
           });
           return obj;
         });
@@ -64,52 +89,80 @@ function doPost(e) {
       res.success = true;
     }
 
-    if (action === 'update') {
+    else if (action === 'update') {
       var id = payload.id || data.id;
-      var rows = sheet.getDataRange().getValues();
+      if (!id) throw new Error("ID não informado para atualização.");
+
+      var lastRow = sheet.getLastRow();
+      var lastCol = sheet.getLastColumn();
+      if (lastRow < 2 || lastCol < 1) throw new Error("Aba da planilha está vazia.");
+
+      var rows = sheet.getRange(1, 1, lastRow, lastCol).getValues();
       var headers = rows[0];
+
+      // Atualiza cabeçalhos se houver novas propriedades no payload
+      var payloadKeys = Object.keys(payload);
+      var missingKeys = payloadKeys.filter(function(k) { return headers.indexOf(k) === -1; });
+      if (missingKeys.length > 0) {
+        missingKeys.forEach(function(mk) { headers.push(mk); });
+        sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+        sheet.getRange(1, 1, 1, headers.length).setFontWeight("bold").setBackground("#f3f3f3");
+      }
+
       var idIndex = headers.indexOf('id');
       if (idIndex !== -1) {
         for (var i = 1; i < rows.length; i++) {
           if (rows[i][idIndex] == id) {
             var rowRange = sheet.getRange(i + 1, 1, 1, headers.length);
             var updatedRow = headers.map(function(h) {
-              return payload[h] !== undefined ? payload[h] : rows[i][headers.indexOf(h)];
+              if (payload[h] !== undefined && payload[h] !== null) {
+                return payload[h];
+              }
+              var origIdx = rows[0].indexOf(h);
+              return (origIdx !== -1 && rows[i][origIdx] !== undefined) ? rows[i][origIdx] : "";
             });
             rowRange.setValues([updatedRow]);
             res.success = true;
+            res.message = "Registro atualizado com sucesso.";
             break;
           }
         }
       }
-      if (!res.success) res.error = "Item com ID " + id + " não encontrado";
+      if (!res.success) res.error = "Item com ID " + id + " não encontrado.";
     }
     
-    if (action === 'delete') {
+    else if (action === 'delete') {
       var id = payload.id || data.id;
-      var rows = sheet.getDataRange().getValues();
-      var headers = rows[0];
-      var idIndex = headers.indexOf('id');
-      if (idIndex !== -1) {
-        for (var i = 1; i < rows.length; i++) {
-          if (rows[i][idIndex] == id) {
-            sheet.deleteRow(i + 1);
-            res.success = true;
-            break;
+      if (!id) throw new Error("ID não informado para exclusão.");
+
+      var lastRow = sheet.getLastRow();
+      var lastCol = sheet.getLastColumn();
+      if (lastRow >= 2 && lastCol >= 1) {
+        var rows = sheet.getRange(1, 1, lastRow, lastCol).getValues();
+        var headers = rows[0];
+        var idIndex = headers.indexOf('id');
+        if (idIndex !== -1) {
+          for (var i = 1; i < rows.length; i++) {
+            if (rows[i][idIndex] == id) {
+              sheet.deleteRow(i + 1);
+              res.success = true;
+              res.message = "Registro excluído com sucesso.";
+              break;
+            }
           }
         }
       }
-      if (!res.success) res.error = "Item com ID " + id + " não encontrado";
+      if (!res.success) res.error = "Item com ID " + id + " não encontrado.";
     }
 
-    if (action === 'write_all') {
-      var rows = data.rows;
+    else if (action === 'write_all') {
+      var rows = data.rows || [];
       sheet.clear();
       if (rows.length > 0) {
         var headers = Object.keys(rows[0]);
         sheet.appendRow(headers);
         var dataToAppend = rows.map(function(r) {
-          return headers.map(function(h) { return r[h] !== undefined ? r[h] : ""; });
+          return headers.map(function(h) { return (r[h] !== undefined && r[h] !== null) ? r[h] : ""; });
         });
         if (dataToAppend.length > 0) {
           sheet.getRange(2, 1, dataToAppend.length, headers.length).setValues(dataToAppend);
@@ -118,8 +171,12 @@ function doPost(e) {
       }
       res.success = true;
     }
+    else {
+      res.error = "Ação inválida: " + action;
+    }
     
   } catch (err) {
+    res.success = false;
     res.error = err.toString();
   }
   
@@ -128,5 +185,11 @@ function doPost(e) {
 }
 
 function doGet(e) {
-  return ContentService.createTextOutput("API Financeira Ativa");
+  var res = {
+    status: "online",
+    message: "API do Finanças 360 Google Apps Script está funcionando corretamente!",
+    timestamp: new Date().toISOString()
+  };
+  return ContentService.createTextOutput(JSON.stringify(res))
+    .setMimeType(ContentService.MimeType.JSON);
 }

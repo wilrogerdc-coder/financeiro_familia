@@ -1,8 +1,199 @@
 import React, { useState, useEffect } from 'react';
-import { Palette, Users, Database, Shield, Bell, Loader2, CheckCircle2, Trash2, Plus, AlertCircle } from 'lucide-react';
+import { Palette, Users, Database, Shield, Bell, Loader2, CheckCircle2, Trash2, Plus, AlertCircle, Copy, Code, Check } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Member } from '../types';
 import { api } from '../lib/api';
+
+const SCRIPT_CODE = `/**
+ * INSTRUÇÕES PARA CONFIGURAÇÃO NO GOOGLE SHEETS:
+ * 1. Abra sua Planilha Google.
+ * 2. Vá no menu superior em Extensões > Apps Script.
+ * 3. Substitua todo o conteúdo pelo código abaixo e salve (Ctrl+S ou ícone de disco).
+ * 4. Clique no botão azul "Implantar" (topo direito) > "Nova implantação".
+ * 5. Clique no ícone de engrenagem ao lado de "Selecionar tipo" e escolha "App da Web".
+ * 6. Em "Executar como", selecione "Eu (seu-email@gmail.com)".
+ * 7. Em "Quem pode acessar", selecione "Qualquer pessoa" (necessário para a API se comunicar).
+ * 8. Clique em "Implantar", autorize o acesso se solicitado, e copie a URL do Web App (termina em /exec).
+ * 9. Cole essa URL em Configurações > Banco de Dados no Finanças 360.
+ */
+
+function doPost(e) {
+  var res = { success: false };
+  try {
+    if (!e || !e.postData || !e.postData.contents) {
+      throw new Error("Nenhum dado enviado no corpo da requisição.");
+    }
+
+    var data = JSON.parse(e.postData.contents);
+    var action = data.action;
+    var sheetName = data.sheetName;
+    var payload = data.payload || {};
+    
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var sheet = ss.getSheetByName(sheetName);
+    
+    if (!sheet) {
+      sheet = ss.insertSheet(sheetName);
+    }
+    
+    if (action === 'save') {
+      var headers = [];
+      if (sheet.getLastColumn() > 0) {
+        headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+      }
+      
+      if (headers.length === 0 || (headers.length === 1 && headers[0] === "")) {
+        headers = Object.keys(payload);
+        sheet.clear();
+        if (headers.length > 0) {
+          sheet.appendRow(headers);
+          sheet.getRange(1, 1, 1, headers.length).setFontWeight("bold").setBackground("#f3f3f3");
+        }
+      } else {
+        var payloadKeys = Object.keys(payload);
+        var missingKeys = payloadKeys.filter(function(k) { return headers.indexOf(k) === -1; });
+        if (missingKeys.length > 0) {
+          missingKeys.forEach(function(mk) { headers.push(mk); });
+          sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+          sheet.getRange(1, 1, 1, headers.length).setFontWeight("bold").setBackground("#f3f3f3");
+        }
+      }
+      
+      var row = headers.map(function(h) {
+        var val = payload[h];
+        return (val !== undefined && val !== null) ? val : "";
+      });
+      
+      sheet.appendRow(row);
+      res.success = true;
+      res.message = "Registro salvo com sucesso.";
+    }
+    
+    else if (action === 'read') {
+      var lastRow = sheet.getLastRow();
+      var lastCol = sheet.getLastColumn();
+      
+      if (lastRow < 2 || lastCol < 1) {
+        res.data = [];
+      } else {
+        var rows = sheet.getRange(1, 1, lastRow, lastCol).getValues();
+        var headers = rows[0];
+        res.data = rows.slice(1).map(function(row) {
+          var obj = {};
+          headers.forEach(function(h, i) {
+            if (h) {
+              obj[h] = row[i] !== undefined ? row[i] : "";
+            }
+          });
+          return obj;
+        });
+      }
+      res.success = true;
+    }
+
+    else if (action === 'update') {
+      var id = payload.id || data.id;
+      if (!id) throw new Error("ID não informado para atualização.");
+
+      var lastRow = sheet.getLastRow();
+      var lastCol = sheet.getLastColumn();
+      if (lastRow < 2 || lastCol < 1) throw new Error("Aba da planilha está vazia.");
+
+      var rows = sheet.getRange(1, 1, lastRow, lastCol).getValues();
+      var headers = rows[0];
+
+      var payloadKeys = Object.keys(payload);
+      var missingKeys = payloadKeys.filter(function(k) { return headers.indexOf(k) === -1; });
+      if (missingKeys.length > 0) {
+        missingKeys.forEach(function(mk) { headers.push(mk); });
+        sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+        sheet.getRange(1, 1, 1, headers.length).setFontWeight("bold").setBackground("#f3f3f3");
+      }
+
+      var idIndex = headers.indexOf('id');
+      if (idIndex !== -1) {
+        for (var i = 1; i < rows.length; i++) {
+          if (rows[i][idIndex] == id) {
+            var rowRange = sheet.getRange(i + 1, 1, 1, headers.length);
+            var updatedRow = headers.map(function(h) {
+              if (payload[h] !== undefined && payload[h] !== null) {
+                return payload[h];
+              }
+              var origIdx = rows[0].indexOf(h);
+              return (origIdx !== -1 && rows[i][origIdx] !== undefined) ? rows[i][origIdx] : "";
+            });
+            rowRange.setValues([updatedRow]);
+            res.success = true;
+            res.message = "Registro atualizado com sucesso.";
+            break;
+          }
+        }
+      }
+      if (!res.success) res.error = "Item com ID " + id + " não encontrado.";
+    }
+    
+    else if (action === 'delete') {
+      var id = payload.id || data.id;
+      if (!id) throw new Error("ID não informado para exclusão.");
+
+      var lastRow = sheet.getLastRow();
+      var lastCol = sheet.getLastColumn();
+      if (lastRow >= 2 && lastCol >= 1) {
+        var rows = sheet.getRange(1, 1, lastRow, lastCol).getValues();
+        var headers = rows[0];
+        var idIndex = headers.indexOf('id');
+        if (idIndex !== -1) {
+          for (var i = 1; i < rows.length; i++) {
+            if (rows[i][idIndex] == id) {
+              sheet.deleteRow(i + 1);
+              res.success = true;
+              res.message = "Registro excluído com sucesso.";
+              break;
+            }
+          }
+        }
+      }
+      if (!res.success) res.error = "Item com ID " + id + " não encontrado.";
+    }
+
+    else if (action === 'write_all') {
+      var rows = data.rows || [];
+      sheet.clear();
+      if (rows.length > 0) {
+        var headers = Object.keys(rows[0]);
+        sheet.appendRow(headers);
+        var dataToAppend = rows.map(function(r) {
+          return headers.map(function(h) { return (r[h] !== undefined && r[h] !== null) ? r[h] : ""; });
+        });
+        if (dataToAppend.length > 0) {
+          sheet.getRange(2, 1, dataToAppend.length, headers.length).setValues(dataToAppend);
+        }
+        sheet.getRange(1, 1, 1, headers.length).setFontWeight("bold").setBackground("#f3f3f3");
+      }
+      res.success = true;
+    }
+    else {
+      res.error = "Ação inválida: " + action;
+    }
+    
+  } catch (err) {
+    res.success = false;
+    res.error = err.toString();
+  }
+  
+  return ContentService.createTextOutput(JSON.stringify(res))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+function doGet(e) {
+  var res = {
+    status: "online",
+    message: "API do Finanças 360 Google Apps Script está funcionando corretamente!",
+    timestamp: new Date().toISOString()
+  };
+  return ContentService.createTextOutput(JSON.stringify(res))
+    .setMimeType(ContentService.MimeType.JSON);
+}`;
 
 interface Props {
   onThemeChange?: (theme: 'ebony' | 'pearl' | 'nordic' | 'verdant') => void;
@@ -17,6 +208,8 @@ export function Settings({ onThemeChange, currentTheme }: Props) {
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [success, setSuccess] = useState(false);
+  const [showScriptModal, setShowScriptModal] = useState(false);
+  const [copied, setCopied] = useState(false);
   const [connectionTest, setConnectionTest] = useState<{ loading: boolean, status: 'idle' | 'success' | 'error', message: string }>({
     loading: false,
     status: 'idle',
@@ -201,14 +394,23 @@ export function Settings({ onThemeChange, currentTheme }: Props) {
                   </div>
 
                   <div className="flex flex-col gap-4">
-                    <button 
-                      onClick={testConnection}
-                      disabled={connectionTest.loading || !appsScriptUrl}
-                      className="flex items-center justify-center gap-2 px-6 py-3 border border-border-dim bg-bg-side text-text-main font-bold hover:bg-bg-main transition-all disabled:opacity-50 text-xs uppercase tracking-wider font-mono"
-                    >
-                      {connectionTest.loading ? <Loader2 className="w-4 h-4 animate-spin text-primary" /> : <Database className="w-4 h-4 text-primary" />}
-                      Testar Conexão
-                    </button>
+                    <div className="flex gap-3">
+                      <button 
+                        onClick={testConnection}
+                        disabled={connectionTest.loading || !appsScriptUrl}
+                        className="flex-1 flex items-center justify-center gap-2 px-6 py-3 border border-border-dim bg-bg-side text-text-main font-bold hover:bg-bg-main transition-all disabled:opacity-50 text-xs uppercase tracking-wider font-mono"
+                      >
+                        {connectionTest.loading ? <Loader2 className="w-4 h-4 animate-spin text-primary" /> : <Database className="w-4 h-4 text-primary" />}
+                        Testar Conexão
+                      </button>
+                      <button 
+                        onClick={() => setShowScriptModal(true)}
+                        className="flex items-center justify-center gap-2 px-4 py-3 border border-primary/30 bg-primary/10 text-primary font-bold hover:bg-primary/20 transition-all text-xs uppercase tracking-wider font-mono"
+                      >
+                        <Code className="w-4 h-4" />
+                        Ver Script
+                      </button>
+                    </div>
 
                     {connectionTest.status !== 'idle' && (
                       <div className={`p-4 flex items-start gap-3 border ${connectionTest.status === 'success' ? 'bg-emerald-500/5 text-emerald-400 border-emerald-500/20' : 'bg-rose-500/5 text-rose-400 border-rose-500/20'}`}>
@@ -261,11 +463,10 @@ export function Settings({ onThemeChange, currentTheme }: Props) {
                 <div className="p-2 bg-primary/10 text-primary rounded-sm">
                   <Shield size={20} />
                 </div>
-                <div>
-                  <h4 className="text-xs font-bold text-primary uppercase tracking-wider">Dica de Configuração</h4>
-                  <p className="text-xs text-text-dim leading-relaxed mt-1 font-mono">
-                    Se você estiver vendo erros de "API não ativada", a URL do Apps Script é a solução definitiva. 
-                    Basta implantar o arquivo GOOGLE_APPS_SCRIPT.js (disponível no seu projeto) no editor de Apps Script da sua planilha.
+                <div className="space-y-2">
+                  <h4 className="text-xs font-bold text-primary uppercase tracking-wider">Integração do Google Apps Script</h4>
+                  <p className="text-xs text-text-dim leading-relaxed font-mono">
+                    O script do Apps Script lê, grava, atualiza e exclui registros da sua planilha Google. Clique em <strong className="text-primary">"Ver Script"</strong> para copiar a versão mais recente do código e colar no editor de Scripts da sua planilha (Extensões &gt; Apps Script).
                   </p>
                 </div>
               </motion.div>
@@ -273,6 +474,68 @@ export function Settings({ onThemeChange, currentTheme }: Props) {
           </AnimatePresence>
         </main>
       </div>
+
+      {/* Modal com Código do Apps Script */}
+      <AnimatePresence>
+        {showScriptModal && (
+          <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+            <motion.div 
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="bg-bg-card border border-border-dim w-full max-w-3xl max-h-[85vh] flex flex-col shadow-2xl overflow-hidden"
+            >
+              <div className="flex justify-between items-center p-6 border-b border-border-dim bg-bg-side">
+                <div className="flex items-center gap-3">
+                  <Code className="text-primary" size={20} />
+                  <h3 className="text-lg font-bold text-text-main">Script do Google Apps Script</h3>
+                </div>
+                <button 
+                  onClick={() => setShowScriptModal(false)}
+                  className="text-text-dim hover:text-text-main text-xl font-mono px-2"
+                >
+                  ✕
+                </button>
+              </div>
+
+              <div className="p-6 overflow-y-auto space-y-4 flex-1">
+                <p className="text-xs font-mono text-text-dim">
+                  Copie o código abaixo e cole no seu editor de Apps Script (<strong className="text-text-main">Extensões &gt; Apps Script</strong>) na sua Planilha Google, depois clique em <strong className="text-text-main">Implantar &gt; Nova Implantação &gt; App da Web</strong>.
+                </p>
+
+                <div className="relative">
+                  <pre className="bg-[#0a0a0a] border border-border-dim p-4 rounded text-[11px] font-mono text-emerald-400 overflow-x-auto max-h-[40vh] select-all leading-relaxed">
+                    {SCRIPT_CODE}
+                  </pre>
+                </div>
+              </div>
+
+              <div className="p-4 border-t border-border-dim bg-bg-side flex justify-between items-center">
+                <span className="text-[10px] font-mono text-text-dim">Código do Google Apps Script (doPost / doGet)</span>
+                <div className="flex gap-3">
+                  <button 
+                    onClick={() => {
+                      navigator.clipboard.writeText(SCRIPT_CODE);
+                      setCopied(true);
+                      setTimeout(() => setCopied(false), 2000);
+                    }}
+                    className="flex items-center gap-2 px-6 py-2 bg-primary text-black font-bold hover:scale-[1.02] active:scale-[0.98] transition-all text-xs uppercase tracking-wider font-mono"
+                  >
+                    {copied ? <Check size={14} /> : <Copy size={14} />}
+                    {copied ? 'Copiado!' : 'Copiar Código'}
+                  </button>
+                  <button 
+                    onClick={() => setShowScriptModal(false)}
+                    className="px-6 py-2 border border-border-dim text-text-main hover:bg-bg-card transition-all text-xs uppercase tracking-wider font-mono"
+                  >
+                    Fechar
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
